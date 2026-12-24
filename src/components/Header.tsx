@@ -60,6 +60,19 @@ export const Header: React.FC<HeaderProps> = ({
           <nav className="hidden items-center gap-1 md:flex">
             <button
               type="button"
+              onClick={() => onSelectTab('natal')}
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition ${
+                activeTab === 'natal'
+                  ? 'bg-[#214E3E] text-white'
+                  : 'text-[#214E3E] hover:bg-[#214E3E]/10'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              Natal 🎄
+            </button>
+
+            <button
+              type="button"
               onClick={() => onSelectTab('feed')}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                 activeTab === 'feed'

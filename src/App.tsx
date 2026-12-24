@@ -11,6 +11,7 @@ import { Header } from './components/Header';
 import { ItemDetailModal } from './components/ItemDetailModal';
 import { ItemFormView } from './components/ItemFormView';
 import { LoginScreen } from './components/LoginScreen';
+import { NatalView } from './components/NatalView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { ProfileView } from './components/ProfileView';
 import { isFirebaseConfigured } from './firebase/config';
@@ -65,7 +66,7 @@ function AppContent() {
   const [items, setItems] = useState<WishItem[]>([]);
   const [cart, setCart] = useState<UserCart>(EMPTY_CART);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('feed');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('natal');
   const [editingItem, setEditingItem] = useState<WishItem | null>(null);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [itemPendingDelete, setItemPendingDelete] = useState<WishItem | null>(null);
@@ -399,6 +400,10 @@ function AppContent() {
       )}
 
       <main className="mx-auto max-w-6xl px-4 py-6">
+        {activeTab === 'natal' && (
+          <NatalView currentUser={currentUser} publicUsers={publicUsers} settings={settings} />
+        )}
+
         {activeTab === 'feed' && (
           <FeedView
             currentUser={currentUser}

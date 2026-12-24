@@ -41,12 +41,40 @@ export interface AdminUserRecord extends PublicUser {
   accessToken: string;
 }
 
+/** Palpites: guesses[quemPalpitou][quemDeu] = quemRecebeu */
+export type GuessMap = Partial<
+  Record<ParticipantId, Partial<Record<ParticipantId, ParticipantId>>>
+>;
+
+export interface RevealedPair {
+  giverId: ParticipantId;
+  recipientId: ParticipantId;
+}
+
+export interface RevealState {
+  status: 'idle' | 'rolling' | 'active' | 'done';
+  starterId: ParticipantId | null;
+  currentPresenterId: ParticipantId | null;
+  revealed: RevealedPair[];
+  rollEndsAt: number;
+}
+
+export const EMPTY_REVEAL: RevealState = {
+  status: 'idle',
+  starterId: null,
+  currentPresenterId: null,
+  revealed: [],
+  rollEndsAt: 0,
+};
+
 export interface EventSettings {
   budget: number;
   deadline: string; // ISO string com fuso de Brasília, ex: "2026-11-25T23:59:59-03:00"
   allowLateAdditions: boolean;
   initialized: boolean;
   adminPinHash?: string;
+  guesses: GuessMap;
+  reveal: RevealState;
 }
 
 export type ItemKind = 'store' | 'digital' | 'bundle' | 'misc';
@@ -107,6 +135,6 @@ export interface UserCart {
   updatedAt: number;
 }
 
-export type ActiveTab = 'feed' | 'add' | 'cart' | 'profile' | 'admin';
+export type ActiveTab = 'natal' | 'feed' | 'add' | 'cart' | 'profile' | 'admin';
 
 export type SortOption = 'recent' | 'price_asc' | 'price_desc' | 'priority';

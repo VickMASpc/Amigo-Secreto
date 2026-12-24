@@ -20,17 +20,20 @@ import {
   DEFAULT_DEADLINE_ISO,
   PARTICIPANTS,
 } from '../constants/participants';
-import type {
-  AdminUserRecord,
-  CartEntry,
-  CurrentUser,
-  EventSettings,
-  ParticipantId,
-  PublicUser,
-  SubItem,
-  UserCart,
-  UserPreferences,
-  WishItem,
+import {
+  EMPTY_REVEAL,
+  type AdminUserRecord,
+  type CartEntry,
+  type CurrentUser,
+  type EventSettings,
+  type GuessMap,
+  type ParticipantId,
+  type PublicUser,
+  type RevealState,
+  type SubItem,
+  type UserCart,
+  type UserPreferences,
+  type WishItem,
 } from '../types';
 import { generateSecureToken, sha256Hex } from '../utils/format';
 import { db } from './config';
@@ -170,6 +173,53 @@ function mapWishItem(id: string, data: Record<string, unknown>): WishItem {
   };
 }
 
+function isParticipantId(value: unknown): value is ParticipantId {
+  return typeof value === 'string' && PARTICIPANTS.some((p) => p.id === value);
+}
+
+function normalizeGuesses(raw: unknown): GuessMap {
+  const result: GuessMap = {};
+  if (!raw || typeof raw !== 'object') return result;
+  for (const [guesserId, guesses] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isParticipantId(guesserId) || !guesses || typeof guesses !== 'object') continue;
+    const clean: Partial<Record<ParticipantId, ParticipantId>> = {};
+    for (const [giverId, recipientId] of Object.entries(guesses as Record<string, unknown>)) {
+      if (isParticipantId(giverId) && isParticipantId(recipientId) && giverId !== recipientId) {
+        clean[giverId] = recipientId;
+      }
+    }
+    if (Object.keys(clean).length > 0) result[guesserId] = clean;
+  }
+  return result;
+}
+
+function normalizeReveal(raw: unknown): RevealState {
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_REVEAL };
+  const d = raw as Record<string, unknown>;
+  const revealedRaw = Array.isArray(d.revealed) ? d.revealed : [];
+  const revealed = revealedRaw
+    .filter(
+      (pair): pair is Record<string, unknown> =>
+        Boolean(pair) && typeof pair === 'object'
+    )
+    .filter((pair) => isParticipantId(pair.giverId) && isParticipantId(pair.recipientId))
+    .map((pair) => ({
+      giverId: pair.giverId as ParticipantId,
+      recipientId: pair.recipientId as ParticipantId,
+    }));
+  const status =
+    d.status === 'rolling' || d.status === 'active' || d.status === 'done'
+      ? d.status
+      : 'idle';
+  return {
+    status,
+    starterId: isParticipantId(d.starterId) ? d.starterId : null,
+    currentPresenterId: isParticipantId(d.currentPresenterId) ? d.currentPresenterId : null,
+    revealed,
+    rollEndsAt: typeof d.rollEndsAt === 'number' && Number.isFinite(d.rollEndsAt) ? d.rollEndsAt : 0,
+  };
+}
+
 export function subscribeEventSettings(
   onData: (settings: EventSettings | null) => void,
   onError: (err: Error) => void
@@ -190,6 +240,8 @@ export function subscribeEventSettings(
         allowLateAdditions: Boolean(d.allowLateAdditions),
         initialized: Boolean(d.initialized),
         adminPinHash: typeof d.adminPinHash === 'string' ? d.adminPinHash : undefined,
+        guesses: normalizeGuesses(d.guesses),
+        reveal: normalizeReveal(d.reveal),
       });
     },
     (err) => onError(err)
@@ -628,5 +680,92 @@ export async function updateEventSettings(patch: {
     payload.adminPinHash = await sha256Hex(patch.newAdminPin.trim());
   }
 
+  await updateDoc(doc(firestore, 'settings', 'event'), payload);
+}
+
+// ---------------------------------------------------------------------------
+// Modo Natal: palpites (quem tirou quem) + revelação encadeada
+// Tudo vive no documento settings/event, então nenhuma regra nova é necessária.
+// ---------------------------------------------------------------------------
+
+export async function saveGuesses(
+  userId: ParticipantId,
+  guesses: Partial<Record<ParticipantId, ParticipantId>>
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'settings', 'event'), {
+    [`guesses.${userId}`]: guesses,
+  });
+}
+
+export async function startReveal(starterId: ParticipantId): Promise<void> {
+  const firestore = requireDb();
+  const reveal: RevealState = {
+    status: 'rolling',
+    starterId,
+    currentPresenterId: starterId,
+    revealed: [],
+    rollEndsAt: Date.now() + 3000,
+  };
+  await updateDoc(doc(firestore, 'settings', 'event'), { reveal });
+}
+
+export async function revealGift(
+  current: RevealState,
+  giverId: ParticipantId,
+  recipientId: ParticipantId
+): Promise<void> {
+  if (giverId === recipientId) {
+    throw new Error('Ninguém tira a si mesmo no Amigo Secreto.');
+  }
+  if (current.revealed.some((pair) => pair.giverId === giverId)) {
+    throw new Error('Essa pessoa já revelou o presente dela.');
+  }
+  if (current.revealed.some((pair) => pair.recipientId === recipientId)) {
+    throw new Error('Essa pessoa já foi revelada como presente de alguém.');
+  }
+
+  const revealed = [...current.revealed, { giverId, recipientId }];
+  const allIds = PARTICIPANTS.map((p) => p.id);
+  const presentedIds = new Set(revealed.map((pair) => pair.giverId));
+  const done = presentedIds.size >= allIds.length;
+
+  // Próximo a apresentar é quem recebeu o presente; se essa pessoa já
+  // apresentou (ciclo de 2), passa para o próximo que ainda não apresentou.
+  const nextPresenter = done
+    ? null
+    : !presentedIds.has(recipientId)
+      ? recipientId
+      : (allIds.find((id) => !presentedIds.has(id)) ?? null);
+
+  const reveal: RevealState = {
+    ...current,
+    status: done ? 'done' : 'active',
+    currentPresenterId: nextPresenter,
+    revealed,
+  };
+
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'settings', 'event'), { reveal });
+}
+
+export async function undoLastReveal(current: RevealState): Promise<void> {
+  if (current.revealed.length === 0) return;
+  const revealed = current.revealed.slice(0, -1);
+  const last = current.revealed[current.revealed.length - 1];
+  const reveal: RevealState = {
+    ...current,
+    status: 'active',
+    currentPresenterId: last.giverId,
+    revealed,
+  };
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'settings', 'event'), { reveal });
+}
+
+export async function resetReveal(clearGuesses: boolean): Promise<void> {
+  const firestore = requireDb();
+  const payload: Record<string, unknown> = { reveal: { ...EMPTY_REVEAL } };
+  if (clearGuesses) payload.guesses = {};
   await updateDoc(doc(firestore, 'settings', 'event'), payload);
 }

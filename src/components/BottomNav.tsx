@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutGrid, PlusCircle, Shield, ShoppingBag, User } from 'lucide-react';
+import { LayoutGrid, PlusCircle, Shield, ShoppingBag, Sparkles, User } from 'lucide-react';
 import type { ActiveTab } from '../types';
 
 interface BottomNavProps {
@@ -17,7 +17,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 }) => {
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#E7E0D5] bg-[#FAF7F2]/95 backdrop-blur-md md:hidden">
-      <div className="mx-auto flex h-16 max-w-md items-center justify-around px-2">
+      <div className="mx-auto flex h-16 max-w-md items-center justify-around px-1">
+        <button
+          type="button"
+          onClick={() => onSelectTab('natal')}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-bold transition ${
+            activeTab === 'natal' ? 'text-[#214E3E]' : 'text-[#6B655D]'
+          }`}
+        >
+          <Sparkles className="h-5 w-5" />
+          <span>Natal 🎄</span>
+        </button>
+
         <button
           type="button"
           onClick={() => onSelectTab('feed')}
